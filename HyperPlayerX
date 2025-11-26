@@ -1,0 +1,1106 @@
+App.jsimport React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  Animated,
+  Dimensions,
+  Platform,
+  Alert,
+  Modal,
+  ActivityIndicator,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { 
+  Play, 
+  Pause, 
+  SkipBack, 
+  SkipForward, 
+  Volume2, 
+  VolumeX,
+  Maximize,
+  Settings,
+  Download,
+  Share2,
+  Headphones,
+  Sparkles,
+  FileVideo,
+  ChevronDown,
+  ChevronUp,
+  Zap,
+  Video as VideoIcon
+} from 'lucide-react-native';
+
+interface VideoQuality {
+  label: string;
+  resolution: string;
+  fps: number;
+}
+
+interface PlaybackSpeed {
+  label: string;
+  value: number;
+}
+
+interface VideoEnhancement {
+  upscaling: boolean;
+  frameInterpolation: boolean;
+  hdr: boolean;
+  denoising: boolean;
+  sharpening: boolean;
+  colorGrading: boolean;
+}
+
+interface AudioEnhancement {
+  spatialAudio: boolean;
+  aiRemasterig: boolean;
+  adaptiveEQ: boolean;
+  superResolution: boolean;
+}
+
+interface VideoState {
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  isMuted: boolean;
+  isFullscreen: boolean;
+}
+
+const { width, height } = Dimensions.get('window');
+const STORAGE_KEY = 'hyperplayer_settings';
+
+const QUALITIES: VideoQuality[] = [
+  { label: 'Auto AI', resolution: '1440p+', fps: 90 },
+  { label: 'Max', resolution: '1440p', fps: 90 },
+  { label: '1080p+', resolution: '1080p', fps: 60 },
+  { label: '1080p', resolution: '1080p', fps: 60 },
+];
+
+const SPEEDS: PlaybackSpeed[] = [
+  { label: '0.5x', value: 0.5 },
+  { label: '0.75x', value: 0.75 },
+  { label: '1x', value: 1 },
+  { label: '1.25x', value: 1.25 },
+  { label: '1.5x', value: 1.5 },
+  { label: '2x', value: 2 },
+];
+
+const COLORS = {
+  primary: '#8B5CF6',
+  secondary: '#6366F1',
+  accent: '#EC4899',
+  success: '#10B981',
+  warning: '#F59E0B',
+  dark: '#0F172A',
+  darkGlass: 'rgba(15, 23, 42, 0.7)',
+  glass: 'rgba(255, 255, 255, 0.1)',
+  glassLight: 'rgba(255, 255, 255, 0.15)',
+  text: '#F8FAFC',
+  textSecondary: '#CBD5E1',
+  glow: '#A78BFA',
+};
+
+export default function HyperPlayerX() {
+  const [videoState, setVideoState] = useState<VideoState>({
+    isPlaying: false,
+    currentTime: 0,
+    duration: 180,
+    volume: 0.8,
+    isMuted: false,
+    isFullscreen: false,
+  });
+
+  const [headphonesConnected, setHeadphonesConnected] = useState<boolean>(false);
+  const [selectedQuality, setSelectedQuality] = useState<VideoQuality>(QUALITIES[0]);
+  const [selectedSpeed, setSelectedSpeed] = useState<PlaybackSpeed>(SPEEDS[2]);
+  const [showQualityMenu, setShowQualityMenu] = useState<boolean>(false);
+  const [showSpeedMenu, setShowSpeedMenu] = useState<boolean>(false);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [isProcessing, setIsProcessing] = useState<boolean>(true);
+  const [currentFile, setCurrentFile] = useState<string>('sample_video.mp4');
+
+  const [videoEnhancement, setVideoEnhancement] = useState<VideoEnhancement>({
+    upscaling: true,
+    frameInterpolation: true,
+    hdr: true,
+    denoising: true,
+    sharpening: true,
+    colorGrading: true,
+  });
+
+  const [audioEnhancement, setAudioEnhancement] = useState<AudioEnhancement>({
+    spatialAudio: true,
+    aiRemasterig: true,
+    adaptiveEQ: true,
+    superResolution: true,
+  });
+
+  const playButtonScale = useRef(new Animated.Value(1)).current;
+  const glowAnim = useRef(new Animated.Value(0)).current;
+  const volumeSlideAnim = useRef(new Animated.Value(0)).current;
+  const processingAnim = useRef(new Animated.Value(0)).current;
+  const headphoneGlowAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    loadSettings();
+    simulateHeadphoneDetection();
+    simulateProcessing();
+    startGlowAnimation();
+  }, []);
+
+  useEffect(() => {
+    if (headphonesConnected) {
+      startHeadphoneGlow();
+    }
+  }, [headphonesConnected]);
+
+  const loadSettings = async () => {
+    try {
+      const saved = await AsyncStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const settings = JSON.parse(saved);
+        setVideoEnhancement(settings.videoEnhancement || videoEnhancement);
+        setAudioEnhancement(settings.audioEnhancement || audioEnhancement);
+      }
+    } catch (error) {
+      console.error('Error loading settings');
+    }
+  };
+
+  const saveSettings = async () => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({
+        videoEnhancement,
+        audioEnhancement,
+      }));
+    } catch (error) {
+      console.error('Error saving settings');
+    }
+  };
+
+  const simulateHeadphoneDetection = () => {
+    setTimeout(() => {
+      setHeadphonesConnected(true);
+      Alert.alert(
+        '🎧 Auriculares Detectados',
+        'Modo Headphone X activado:\n• Spatial Audio 3D\n• Remasterización IA\n• Super-resolución de audio',
+        [{ text: 'Genial', style: 'default' }]
+      );
+    }, 2000);
+  };
+
+  const simulateProcessing = () => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(processingAnim, {
+          toValue: 1,
+          duration: 1500,
+          useNativeDriver: true,
+        }),
+        Animated.timing(processingAnim, {
+          toValue: 0,
+          duration: 1500,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+
+    setTimeout(() => {
+      setIsProcessing(false);
+    }, 3000);
+  };
+
+  const startGlowAnimation = () => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowAnim, {
+          toValue: 1,
+          duration: 2000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(glowAnim, {
+          toValue: 0,
+          duration: 2000,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+  };
+
+  const startHeadphoneGlow = () => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(headphoneGlowAnim, {
+          toValue: 1,
+          duration: 1500,
+          useNativeDriver: true,
+        }),
+        Animated.timing(headphoneGlowAnim, {
+          toValue: 0,
+          duration: 1500,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+  };
+
+  const togglePlay = useCallback(() => {
+    Animated.sequence([
+      Animated.timing(playButtonScale, {
+        toValue: 0.85,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+      Animated.timing(playButtonScale, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    setVideoState(prev => ({ ...prev, isPlaying: !prev.isPlaying }));
+  }, []);
+
+  const skipBackward = useCallback(() => {
+    setVideoState(prev => ({
+      ...prev,
+      currentTime: Math.max(0, prev.currentTime - 10),
+    }));
+  }, []);
+
+  const skipForward = useCallback(() => {
+    setVideoState(prev => ({
+      ...prev,
+      currentTime: Math.min(prev.duration, prev.currentTime + 10),
+    }));
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setVideoState(prev => ({ ...prev, isMuted: !prev.isMuted }));
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    setVideoState(prev => ({ ...prev, isFullscreen: !prev.isFullscreen }));
+  }, []);
+
+  const handleDownload = useCallback(() => {
+    Alert.alert(
+      '📥 Descargar Video Mejorado',
+      `Guardar versión mejorada:\n• ${selectedQuality.resolution} @ ${selectedQuality.fps}fps\n• HDR + Sharpening + IA\n• Audio Remasterizado\n\n¿Iniciar procesamiento?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { 
+          text: 'Descargar', 
+          style: 'default',
+          onPress: () => {
+            Alert.alert('✅ Procesando', 'El video mejorado se guardará en Galería');
+          }
+        },
+      ]
+    );
+  }, [selectedQuality]);
+
+  const handleShare = useCallback(() => {
+    Alert.alert('🔗 Compartir', 'Funcionalidad de compartir activada');
+  }, []);
+
+  const formatTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const processingOpacity = processingAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.4, 1],
+  });
+
+  const headphoneGlow = headphoneGlowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.3, 1],
+  });
+
+  const glowOpacity = glowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.5, 1],
+  });
+
+  const currentEnhancements = useMemo(() => {
+    const enhancements = [];
+    if (videoEnhancement.upscaling) enhancements.push('Upscale IA');
+    if (videoEnhancement.frameInterpolation) enhancements.push(`${selectedQuality.fps}fps`);
+    if (videoEnhancement.hdr) enhancements.push('HDR');
+    if (audioEnhancement.spatialAudio && headphonesConnected) enhancements.push('3D Audio');
+    return enhancements;
+  }, [videoEnhancement, audioEnhancement, headphonesConnected, selectedQuality]);
+
+  return (
+    <View style={styles.container}>
+      <LinearGradient
+        colors={['#1E1B4B', '#312E81', '#4C1D95', '#5B21B6']}
+        style={StyleSheet.absoluteFill}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+      />
+      
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+        
+        <ScrollView 
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.headerLeft}>
+              <Animated.View style={{ opacity: glowOpacity }}>
+                <Zap size={28} color={COLORS.warning} fill={COLORS.warning} />
+              </Animated.View>
+              <Text style={styles.headerTitle}>HyperPlayer X</Text>
+            </View>
+            
+            {headphonesConnected && (
+              <Animated.View style={[styles.headphoneIndicator, { opacity: headphoneGlow }]}>
+                <Headphones size={20} color={COLORS.success} />
+                <Text style={styles.headphoneText}>Headphone X</Text>
+              </Animated.View>
+            )}
+          </View>
+
+          {/* Video Player Container */}
+          <View style={styles.videoContainer}>
+            <LinearGradient
+              colors={[COLORS.darkGlass, 'rgba(15, 23, 42, 0.5)']}
+              style={styles.videoGlass}
+            >
+              <View style={styles.videoPlaceholder}>
+                <VideoIcon size={64} color={COLORS.textSecondary} strokeWidth={1.5} />
+                <Text style={styles.videoFileName}>{currentFile}</Text>
+                
+                {isProcessing && (
+                  <Animated.View style={[styles.processingOverlay, { opacity: processingOpacity }]}>
+                    <Sparkles size={32} color={COLORS.glow} />
+                    <Text style={styles.processingText}>Mejorando con IA...</Text>
+                    <ActivityIndicator size="small" color={COLORS.glow} style={{ marginTop: 8 }} />
+                  </Animated.View>
+                )}
+              </View>
+
+              {/* Enhancement Tags */}
+              <View style={styles.enhancementTags}>
+                {currentEnhancements.map((tag, index) => (
+                  <View key={index} style={styles.tag}>
+                    <Text style={styles.tagText}>{tag}</Text>
+                  </View>
+                ))}
+              </View>
+
+              {/* Progress Bar */}
+              <View style={styles.progressContainer}>
+                <View style={styles.progressBar}>
+                  <View 
+                    style={[
+                      styles.progressFill, 
+                      { width: `${(videoState.currentTime / videoState.duration) * 100}%` }
+                    ]} 
+                  />
+                </View>
+                <View style={styles.timeContainer}>
+                  <Text style={styles.timeText}>{formatTime(videoState.currentTime)}</Text>
+                  <Text style={styles.timeText}>{formatTime(videoState.duration)}</Text>
+                </View>
+              </View>
+            </LinearGradient>
+          </View>
+
+          {/* Main Controls */}
+          <View style={styles.mainControls}>
+            <TouchableOpacity 
+              style={styles.controlButton}
+              onPress={skipBackward}
+              activeOpacity={0.7}
+            >
+              <SkipBack size={32} color={COLORS.text} fill={COLORS.text} />
+              <Text style={styles.skipText}>10s</Text>
+            </TouchableOpacity>
+
+            <Animated.View style={{ transform: [{ scale: playButtonScale }] }}>
+              <TouchableOpacity 
+                style={styles.playButton}
+                onPress={togglePlay}
+                activeOpacity={0.9}
+              >
+                <LinearGradient
+                  colors={[COLORS.primary, COLORS.secondary]}
+                  style={styles.playButtonGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                >
+                  {videoState.isPlaying ? (
+                    <Pause size={40} color={COLORS.text} fill={COLORS.text} />
+                  ) : (
+                    <Play size={40} color={COLORS.text} fill={COLORS.text} />
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+            </Animated.View>
+
+            <TouchableOpacity 
+              style={styles.controlButton}
+              onPress={skipForward}
+              activeOpacity={0.7}
+            >
+              <SkipForward size={32} color={COLORS.text} fill={COLORS.text} />
+              <Text style={styles.skipText}>10s</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Side Controls Row */}
+          <View style={styles.sideControls}>
+            {/* Quality & Speed */}
+            <View style={styles.leftControls}>
+              <TouchableOpacity 
+                style={styles.glassButton}
+                onPress={() => setShowQualityMenu(!showQualityMenu)}
+                activeOpacity={0.8}
+              >
+                <Sparkles size={18} color={COLORS.warning} />
+                <Text style={styles.glassButtonText}>{selectedQuality.label}</Text>
+                {showQualityMenu ? <ChevronUp size={16} color={COLORS.textSecondary} /> : <ChevronDown size={16} color={COLORS.textSecondary} />}
+              </TouchableOpacity>
+
+              {showQualityMenu && (
+                <View style={styles.dropdownMenu}>
+                  {QUALITIES.map((quality, index) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={[
+                        styles.dropdownItem,
+                        selectedQuality.label === quality.label && styles.dropdownItemActive
+                      ]}
+                      onPress={() => {
+                        setSelectedQuality(quality);
+                        setShowQualityMenu(false);
+                      }}
+                    >
+                      <Text style={styles.dropdownItemText}>{quality.label}</Text>
+                      <Text style={styles.dropdownItemSubtext}>
+                        {quality.resolution} • {quality.fps}fps
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              <TouchableOpacity 
+                style={styles.glassButton}
+                onPress={() => setShowSpeedMenu(!showSpeedMenu)}
+                activeOpacity={0.8}
+              >
+                <Zap size={18} color={COLORS.accent} />
+                <Text style={styles.glassButtonText}>{selectedSpeed.label}</Text>
+                {showSpeedMenu ? <ChevronUp size={16} color={COLORS.textSecondary} /> : <ChevronDown size={16} color={COLORS.textSecondary} />}
+              </TouchableOpacity>
+
+              {showSpeedMenu && (
+                <View style={styles.dropdownMenu}>
+                  {SPEEDS.map((speed, index) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={[
+                        styles.dropdownItem,
+                        selectedSpeed.value === speed.value && styles.dropdownItemActive
+                      ]}
+                      onPress={() => {
+                        setSelectedSpeed(speed);
+                        setShowSpeedMenu(false);
+                      }}
+                    >
+                      <Text style={styles.dropdownItemText}>{speed.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            {/* Volume Slider */}
+            <View style={styles.volumeContainer}>
+              <View style={styles.volumeSlider}>
+                <View 
+                  style={[
+                    styles.volumeFill, 
+                    { height: `${videoState.volume * 100}%` }
+                  ]} 
+                />
+              </View>
+              <TouchableOpacity onPress={toggleMute} style={styles.volumeIcon}>
+                {videoState.isMuted || videoState.volume === 0 ? (
+                  <VolumeX size={20} color={COLORS.textSecondary} />
+                ) : (
+                  <Volume2 size={20} color={COLORS.text} />
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Action Buttons */}
+          <View style={styles.actionButtons}>
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={handleDownload}
+              activeOpacity={0.8}
+            >
+              <Download size={24} color={COLORS.success} />
+              <Text style={styles.actionButtonText}>Descargar</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={handleShare}
+              activeOpacity={0.8}
+            >
+              <Share2 size={24} color={COLORS.secondary} />
+              <Text style={styles.actionButtonText}>Compartir</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={toggleFullscreen}
+              activeOpacity={0.8}
+            >
+              <Maximize size={24} color={COLORS.accent} />
+              <Text style={styles.actionButtonText}>Pantalla</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={() => setShowSettings(true)}
+              activeOpacity={0.8}
+            >
+              <Settings size={24} color={COLORS.warning} />
+              <Text style={styles.actionButtonText}>Ajustes</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Info Panel */}
+          <View style={styles.infoPanel}>
+            <LinearGradient
+              colors={[COLORS.glass, COLORS.glassLight]}
+              style={styles.infoPanelGradient}
+            >
+              <Text style={styles.infoPanelTitle}>🚀 Mejoras Activas</Text>
+              
+              <View style={styles.infoGrid}>
+                <View style={styles.infoItem}>
+                  <Text style={styles.infoLabel}>Resolución</Text>
+                  <Text style={styles.infoValue}>{selectedQuality.resolution}</Text>
+                </View>
+                <View style={styles.infoItem}>
+                  <Text style={styles.infoLabel}>Frame Rate</Text>
+                  <Text style={styles.infoValue}>{selectedQuality.fps} fps</Text>
+                </View>
+                <View style={styles.infoItem}>
+                  <Text style={styles.infoLabel}>Upscaling</Text>
+                  <Text style={styles.infoValue}>Real-ESRGAN</Text>
+                </View>
+                <View style={styles.infoItem}>
+                  <Text style={styles.infoLabel}>Audio</Text>
+                  <Text style={styles.infoValue}>{headphonesConnected ? '3D Spatial' : 'Stereo'}</Text>
+                </View>
+              </View>
+            </LinearGradient>
+          </View>
+        </ScrollView>
+
+        {/* Settings Modal */}
+        <Modal
+          visible={showSettings}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setShowSettings(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContent}>
+              <LinearGradient
+                colors={[COLORS.dark, COLORS.darkGlass]}
+                style={styles.modalGradient}
+              >
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>⚙️ Ajustes Avanzados</Text>
+                  <TouchableOpacity onPress={() => {
+                    setShowSettings(false);
+                    saveSettings();
+                  }}>
+                    <Text style={styles.modalClose}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  <Text style={styles.sectionTitle}>Video Enhancement</Text>
+                  {Object.entries(videoEnhancement).map(([key, value]) => (
+                    <TouchableOpacity
+                      key={key}
+                      style={styles.settingRow}
+                      onPress={() => setVideoEnhancement(prev => ({ ...prev, [key]: !value }))}
+                    >
+                      <Text style={styles.settingLabel}>
+                        {key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}
+                      </Text>
+                      <View style={[styles.toggle, value && styles.toggleActive]}>
+                        <View style={[styles.toggleThumb, value && styles.toggleThumbActive]} />
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+
+                  <Text style={styles.sectionTitle}>Audio Enhancement</Text>
+                  {Object.entries(audioEnhancement).map(([key, value]) => (
+                    <TouchableOpacity
+                      key={key}
+                      style={styles.settingRow}
+                      onPress={() => setAudioEnhancement(prev => ({ ...prev, [key]: !value }))}
+                    >
+                      <Text style={styles.settingLabel}>
+                        {key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}
+                      </Text>
+                      <View style={[styles.toggle, value && styles.toggleActive]}>
+                        <View style={[styles.toggleThumb, value && styles.toggleThumbActive]} />
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+
+                  <TouchableOpacity 
+                    style={styles.saveButton}
+                    onPress={() => {
+                      saveSettings();
+                      setShowSettings(false);
+                      Alert.alert('✅ Guardado', 'Ajustes guardados correctamente');
+                    }}
+                  >
+                    <Text style={styles.saveButtonText}>Guardar Cambios</Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </LinearGradient>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 20,
+    paddingBottom: 40,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  headerTitle: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: COLORS.text,
+    letterSpacing: 0.5,
+  },
+  headphoneIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  headphoneText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.success,
+  },
+  videoContainer: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    borderRadius: 20,
+    overflow: 'hidden',
+    marginBottom: 24,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 12,
+  },
+  videoGlass: {
+    flex: 1,
+    padding: 16,
+    justifyContent: 'space-between',
+  },
+  videoPlaceholder: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+  },
+  videoFileName: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+  },
+  processingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  processingText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.glow,
+    marginTop: 8,
+  },
+  enhancementTags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  tag: {
+    backgroundColor: COLORS.glass,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.glassLight,
+  },
+  tagText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  progressContainer: {
+    gap: 8,
+  },
+  progressBar: {
+    height: 4,
+    backgroundColor: COLORS.glass,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: COLORS.primary,
+    borderRadius: 2,
+  },
+  timeContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  timeText: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+  },
+  mainControls: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 40,
+    marginBottom: 32,
+  },
+  controlButton: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  skipText: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  playButton: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  playButtonGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sideControls: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 24,
+  },
+  leftControls: {
+    gap: 12,
+    flex: 1,
+  },
+  glassButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.glass,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.glassLight,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  glassButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+    flex: 1,
+  },
+  dropdownMenu: {
+    backgroundColor: COLORS.darkGlass,
+    borderRadius: 16,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: COLORS.glassLight,
+    marginTop: -4,
+  },
+  dropdownItem: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  dropdownItemActive: {
+    backgroundColor: COLORS.primary,
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  dropdownItemSubtext: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  volumeContainer: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  volumeSlider: {
+    width: 40,
+    height: 120,
+    backgroundColor: COLORS.glass,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.glassLight,
+    padding: 4,
+    justifyContent: 'flex-end',
+  },
+  volumeFill: {
+    width: '100%',
+    backgroundColor: COLORS.primary,
+    borderRadius: 16,
+  },
+  volumeIcon: {
+    padding: 8,
+  },
+  actionButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 24,
+  },
+  actionButton: {
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.glass,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.glassLight,
+    minWidth: 80,
+  },
+  actionButtonText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  infoPanel: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  infoPanelGradient: {
+    padding: 20,
+  },
+  infoPanelTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 16,
+  },
+  infoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 16,
+  },
+  infoItem: {
+    flex: 1,
+    minWidth: '45%',
+  },
+  infoLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginBottom: 4,
+    fontWeight: '500',
+  },
+  infoValue: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    height: height * 0.75,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    overflow: 'hidden',
+  },
+  modalGradient: {
+    flex: 1,
+    padding: 24,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  modalTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  modalClose: {
+    fontSize: 32,
+    color: COLORS.textSecondary,
+    fontWeight: '300',
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.primary,
+    marginTop: 20,
+    marginBottom: 12,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.glass,
+  },
+  settingLabel: {
+    fontSize: 15,
+    color: COLORS.text,
+    fontWeight: '500',
+  },
+  toggle: {
+    width: 50,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.glass,
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  toggleActive: {
+    backgroundColor: COLORS.primary,
+  },
+  toggleThumb: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.textSecondary,
+  },
+  toggleThumbActive: {
+    backgroundColor: COLORS.text,
+    alignSelf: 'flex-end',
+  },
+  saveButton: {
+    backgroundColor: COLORS.primary,
+    paddingVertical: 16,
+    borderRadius: 16,
+    marginTop: 32,
+    marginBottom: 20,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  saveButtonText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+    textAlign: 'center',
+  },
+});package.json{
+  "name": "hyperplayerx",
+  "version": "1.0.0",
+  "main": "node_modules/expo/AppEntry.js",
+  "scripts": { "start": "expo start" },
+  "dependencies": {
+    "expo": "~51.0.0",
+    "expo-linear-gradient": "~13.0.2",
+    "expo-status-bar": "~1.12.1",
+    "react-native-safe-area-context": "4.10.5",
+    "@react-native-async-storage/async-storage": "1.23.1",
+    "lucide-react-native": "^0.292.0",
+    "react": "18.2.0",
+    "react-native": "0.74.5"
+  }
+}app.json{ "expo": { "name": "HyperPlayer X", "slug": "hyperplayerx", "version": "1.0.0" } }
